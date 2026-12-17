@@ -22,7 +22,7 @@ Run both gates before any publish/submit step:
 
    Patterns that have already shaped this code and must not regress:
    - Never build shell source from configured paths or notification text. Pass values as positional arguments to a fixed script (`["bash", "-c", "cat \"$1\"", "bash", path]`).
-   - Never run unbounded regular expressions on the shell UI thread. Rule matching runs as a killable subprocess (`bash` + `rg --pcre2`) with a fixed deadline, at most one match in flight, and no backlog.
+   - Never run unbounded regular expressions on the shell UI thread. Rule matching runs as a killable `jq` subprocess with a fixed deadline, at most one match in flight, and no backlog; the notification text goes over stdin (bounded), never into argv.
    - No `curl | sh`, unpinned remote execution, passwordless sudo rules, or privileged control from shared temp files.
 
 ### Preview Image

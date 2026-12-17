@@ -26,6 +26,7 @@ Item {
   property var queue: []
   // Default sound for the match currently running.
   property string matchFallback: ""
+  property string matchPayload: ""
   property bool matchTimedOut: false
 
   function applySettings(cfg) {
@@ -64,18 +65,17 @@ Item {
     primed = true
   }
 
-  // Fixed script: the matcher reads the rules from the config file itself,
-  // and the app and title ride as arguments. It is a killable subprocess, so
-  // a pathological regex costs at most the deadline.
-  readonly property string matchScript: "app=\"$1\"; title=\"$2\"; body=\"$3\"; config=\"$4\"\n" +
-    "while IFS=$'\\x01' read -r rapp rtitle rbody rsound rvol; do\n" +
-    "  if [ -n \"$rapp\" ] && ! printf '%s' \"$app\" | rg --pcre2 -qi -- \"$rapp\"; then continue; fi\n" +
-    "  if [ -n \"$rtitle\" ] && ! printf '%s' \"$title\" | rg --pcre2 -qi -- \"$rtitle\"; then continue; fi\n" +
-    "  if [ -n \"$rbody\" ] && ! printf '%s' \"$body\" | rg --pcre2 -qi -- \"$rbody\"; then continue; fi\n" +
-    "  printf '%s\\t%s\\n' \"$rsound\" \"$rvol\"\n" +
-    "  exit 0\n" +
-    "done < <(jq -r '.rules[]? | [(.app // \"\"), (.title // \"\"), (.body // \"\"), (.sound // \"\"), ((.volume // -1) | tostring)] | join(\"\\u0001\")' -- \"$config\" 2>/dev/null)\n" +
-    "exit 1"
+  // Fixed jq program: it reads the rules from the config file (argv carries
+  // only the config path), and the notification text arrives over stdin. jq
+  // spawns nothing, so killing it on the deadline ends the whole match.
+  readonly property string matchProgram: "def m($v; $p): ($p == \"\") or (try ($v | test($p; \"i\")) catch false);\n" +
+    ". as $n\n" +
+    "| ($n.app // \"\") as $app | ($n.title // \"\") as $title | ($n.body // \"\") as $body\n" +
+    "| ($cfg[0].rules // [])\n" +
+    "| map(select(m($app; .app // \"\") and m($title; .title // \"\") and m($body; .body // \"\")))\n" +
+    "| .[0] // {}\n" +
+    "| select((.sound // \"\") != \"\")\n" +
+    "| [(.sound), ((.volume // -1) | tostring)] | join(\"\\t\")"
 
   function enqueue(row) {
     if (dnd || !settings.enabled) return
@@ -85,7 +85,14 @@ Item {
     if ((settings.rules || []).length === 0 && !settings["default"]) return
     root.matchTimedOut = false
     root.matchFallback = settings["default"] || ""
-    matcher.command = ["bash", "-c", root.matchScript, "bash", String(row.app || ""), String(row.summary || ""), String(row.body || ""), root.configPath]
+    // Notification text goes over stdin, bounded, never into argv where
+    // other local processes could read it.
+    root.matchPayload = JSON.stringify({
+      app: String(row.app || "").slice(0, 512),
+      title: String(row.summary || "").slice(0, 512),
+      body: String(row.body || "").slice(0, 512)
+    }) + "\n"
+    matcher.command = ["jq", "-r", "--slurpfile", "cfg", root.configPath, root.matchProgram]
     matcher.running = true
     matchDeadline.start()
   }
@@ -136,9 +143,15 @@ Item {
 
   Process {
     id: matcher
+    stdinEnabled: true
     stdout: StdioCollector {
       id: matcherOut
       waitForEnd: true
+    }
+    onStarted: {
+      write(root.matchPayload)
+      root.matchPayload = ""
+      stdinEnabled = false
     }
     onExited: root.finishMatch(matcherOut.text)
   }
