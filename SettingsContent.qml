@@ -573,17 +573,17 @@ Item {
                   placeholderText: "Title Regex"
                 }
               }
+              TextField {
+                id: newRuleBody
+                width: parent.width
+                placeholderText: "Body Regex"
+              }
               Row {
                 width: parent.width
                 spacing: Style.spacing.lg
-                TextField {
-                  id: newRuleBody
-                  width: parent.width * 0.32
-                  placeholderText: "Body Regex"
-                }
                 Dropdown {
                   id: newRuleSound
-                  width: parent.width - newRuleBody.width - addRule.width - parent.spacing * 2
+                  width: parent.width - addRule.width - parent.spacing
                   value: ""
                   options: root.soundOptionsFor("")
                 }
