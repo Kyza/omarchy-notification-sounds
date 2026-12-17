@@ -61,7 +61,7 @@ Item {
     primed = true
   }
 
-  function soundFor(row) {
+  function matchRule(row) {
     var app = String(row.app || "")
     var summary = String(row.summary || "")
     // Rules in order. Each field is a regex searched inside the value
@@ -77,25 +77,28 @@ Item {
       } catch (e) {
         ok = false
       }
-      if (ok && rule.sound) return String(rule.sound)
+      if (ok && rule.sound) return rule
     }
-    return settings["default"] || ""
+    return null
   }
 
   function enqueue(row) {
     if (dnd || !settings.enabled) return
-    var file = soundFor(row)
+    var rule = matchRule(row)
+    var file = rule ? String(rule.sound) : (settings["default"] || "")
     if (!file) return
     if (queue.length >= 4) return
-    queue.push(file)
+    // A rule's own volume wins; otherwise the global level.
+    var volume = (rule && typeof rule.volume === "number") ? rule.volume : settings.volume
+    queue.push({ file: file, volume: volume })
     pump()
   }
 
   function pump() {
     if (player.running || queue.length === 0) return
-    var file = queue.shift()
-    var volume = Math.max(0, Math.min(1, Number(settings.volume)))
-    player.command = ["paplay", "--volume=" + Math.round(volume * 65536), file]
+    var entry = queue.shift()
+    var volume = Math.max(0, Math.min(1, Number(entry.volume)))
+    player.command = ["paplay", "--volume=" + Math.round(volume * 65536), entry.file]
     player.running = true
   }
 

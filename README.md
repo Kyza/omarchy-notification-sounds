@@ -37,11 +37,14 @@ Settings live in `~/.config/omarchy/notification-sounds.json`:
 ```
 
 - `enabled`: master switch.
-- `volume`: 0 to 1, applied to playback.
+- `volume`: 0 to 1, the default level for playback.
 - `default`: sound when no rule matches (empty means silent).
-- `rules`: checked top to bottom. `app` and `title` are regexes; an empty field matches anything.
+- `rules`: checked top to bottom, highest priority first; the first match wins. `app` and `title` are regexes searched inside the value; an empty field matches anything.
+- `rules[].volume`: optional 0 to 1 level for that rule only. Omit it to follow the global `volume`.
 
 Respects Do Not Disturb: no sound while notifications are silenced.
+
+The tray widget has two tabs: **Rules** (the list above, reorderable with the arrow buttons, per-rule volume toggle, and a sound preview) and **Sounds** (the sound library: preview, add through the desktop file chooser, remove to trash).
 
 ## Removal
 

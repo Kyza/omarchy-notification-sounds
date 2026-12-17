@@ -32,6 +32,14 @@ Item {
   property var cfg: ({ enabled: true, volume: 0.35, "default": "", rules: [] })
   property var soundFiles: []
   property var ruleList: []
+  // Pending destructive action shown in the confirm dialog.
+  property var pendingRemove: null
+
+  function askRemove(kind, payload, message) {
+    root.pendingRemove = { kind: kind, payload: payload }
+    confirmDialog.message = message
+    confirmDialog.opened = true
+  }
 
   implicitWidth: Style.space(380)
   implicitHeight: layout.implicitHeight
@@ -62,9 +70,22 @@ Item {
     return list
   }
 
+  function validRegex(text) {
+    if (!String(text)) return true
+    try { new RegExp(String(text)); return true } catch (e) { return false }
+  }
+
   function refresh() {
     root.ruleList = (root.cfg.rules || []).map(function(r, i) {
-      return { index: i, app: String(r.app || ""), title: String(r.title || ""), sound: String(r.sound || "") }
+      return {
+        index: i,
+        app: String(r.app || ""),
+        title: String(r.title || ""),
+        sound: String(r.sound || ""),
+        volume: typeof r.volume === "number" ? r.volume : -1,
+        appValid: root.validRegex(r.app),
+        titleValid: root.validRegex(r.title)
+      }
     })
   }
 
@@ -91,9 +112,30 @@ Item {
     root.commit()
   }
 
+  // null drops the rule's own volume so it follows the global level again.
+  function setRuleVolume(index, volume) {
+    var rules = JSON.parse(JSON.stringify(root.cfg.rules || []))
+    if (!rules[index]) return
+    if (volume === null) delete rules[index].volume
+    else rules[index].volume = volume
+    root.cfg.rules = rules
+    root.commit()
+  }
+
   function removeRule(index) {
     var rules = JSON.parse(JSON.stringify(root.cfg.rules || []))
     rules.splice(index, 1)
+    root.cfg.rules = rules
+    root.commit()
+  }
+
+  // Order is priority: index 0 wins. delta moves it up (-1) or down (+1).
+  function moveRule(index, delta) {
+    var rules = JSON.parse(JSON.stringify(root.cfg.rules || []))
+    var target = index + delta
+    if (index < 0 || index >= rules.length || target < 0 || target >= rules.length) return
+    var moved = rules.splice(index, 1)[0]
+    rules.splice(target, 0, moved)
     root.cfg.rules = rules
     root.commit()
   }
@@ -239,7 +281,8 @@ Item {
           }
           Text {
             id: volumeLabel
-            anchors.verticalCenter: parent.verticalCenter
+            height: parent.height
+            verticalAlignment: Text.AlignVCenter
             text: Math.round(root.cfg.volume * 100) + "%"
             color: root.foreground
             font.family: Style.font.family
@@ -285,7 +328,7 @@ Item {
         PanelSectionHeader { text: "Rules"; foreground: root.foreground }
         Text {
           width: parent.width
-          text: "Checked top to bottom. App and Title are regexes searched inside the value; anchor with ^ and $ for exact matches. An empty field matches anything."
+          text: "Checked top to bottom, highest priority first. App and Title are regexes searched inside the value; anchor with ^ and $ for exact matches. An empty field matches anything."
           wrapMode: Text.WordWrap
           color: Qt.darker(root.foreground, 1.4)
           font.family: Style.font.family
@@ -305,27 +348,43 @@ Item {
             Row {
               width: parent.width
               spacing: Style.spacing.lg
+              Text {
+                id: ruleNumber
+                anchors.verticalCenter: parent.verticalCenter
+                text: String(modelData.index + 1)
+                color: Commons.Color.accent
+                font.family: Style.font.family
+                font.pixelSize: Style.font.body
+                font.bold: true
+              }
               TextField {
                 id: ruleApp
-                width: (parent.width - parent.spacing) / 2
+                width: (parent.width - ruleNumber.width - parent.spacing * 2) / 2
                 text: modelData.app
                 placeholderText: "App Regex"
                 onEditingFinished: root.setRule(modelData.index, text, null, null)
               }
               TextField {
                 id: ruleTitle
-                width: (parent.width - parent.spacing) / 2
+                width: (parent.width - ruleNumber.width - parent.spacing * 2) / 2
                 text: modelData.title
                 placeholderText: "Title Regex"
                 onEditingFinished: root.setRule(modelData.index, null, text, null)
               }
+            }
+            Text {
+              visible: !modelData.appValid || !modelData.titleValid
+              text: "Invalid Regex"
+              color: Commons.Color.urgent
+              font.family: Style.font.family
+              font.pixelSize: Style.font.caption
             }
             Row {
               width: parent.width
               spacing: Style.spacing.lg
               Dropdown {
                 id: ruleSound
-                width: parent.width - previewRule.width - removeRule.width - parent.spacing * 2
+                width: parent.width - previewRule.width - removeRule.width - moveUp.width - moveDown.width - parent.spacing * 4
                 value: modelData.sound
                 options: root.soundOptionsFor(modelData.sound)
                 onChanged: function(v) { root.setRule(modelData.index, null, null, v) }
@@ -337,10 +396,58 @@ Item {
                 onClicked: root.preview(modelData.sound)
               }
               Button {
+                id: moveUp
+                text: "▲"
+                tooltipText: "Higher Priority"
+                enabled: modelData.index > 0
+                onClicked: root.moveRule(modelData.index, -1)
+              }
+              Button {
+                id: moveDown
+                text: "▼"
+                tooltipText: "Lower Priority"
+                enabled: modelData.index < root.ruleList.length - 1
+                onClicked: root.moveRule(modelData.index, 1)
+              }
+              Button {
                 id: removeRule
                 text: "✕"
                 tooltipText: "Remove"
-                onClicked: root.removeRule(modelData.index)
+                onClicked: root.askRemove("rule", modelData.index, "Remove Rule?")
+              }
+            }
+            Row {
+              width: parent.width
+              spacing: Style.spacing.lg
+              ToggleSwitch {
+                id: ruleDefaultVolume
+                checked: modelData.volume < 0
+                onToggled: root.setRuleVolume(modelData.index, checked ? null : root.cfg.volume)
+              }
+              Text {
+                id: ruleVolumeLabel
+                height: parent.height
+                verticalAlignment: Text.AlignVCenter
+                text: "Default Volume"
+                color: root.foreground
+                font.family: Style.font.family
+                font.pixelSize: Style.font.body
+              }
+              PanelSlider {
+                width: parent.width - ruleDefaultVolume.width - ruleVolumeLabel.width - ruleVolumeText.width - parent.spacing * 3
+                enabled: !ruleDefaultVolume.checked
+                opacity: enabled ? 1 : 0.45
+                value: modelData.volume < 0 ? root.cfg.volume : modelData.volume
+                onMoved: function(value) { root.setRuleVolume(modelData.index, Math.round(value * 100) / 100) }
+              }
+              Text {
+                id: ruleVolumeText
+                height: parent.height
+                verticalAlignment: Text.AlignVCenter
+                text: Math.round((modelData.volume < 0 ? root.cfg.volume : modelData.volume) * 100) + "%"
+                color: root.foreground
+                font.family: Style.font.family
+                font.pixelSize: Style.font.body
               }
             }
             PanelSeparator {
@@ -348,6 +455,13 @@ Item {
               foreground: root.foreground
             }
           }
+        }
+        Text {
+          visible: root.ruleList.length === 0
+          text: "No rules yet. Add one below."
+          color: Qt.darker(root.foreground, 1.4)
+          font.family: Style.font.family
+          font.pixelSize: Style.font.caption
         }
         PanelSeparator { foreground: root.foreground }
         Column {
@@ -453,10 +567,7 @@ Item {
             id: removeFile
             text: "✕"
             tooltipText: "Remove"
-            onClicked: {
-              remover.command = ["gio", "trash", root.soundsDir + "/" + modelData]
-              remover.running = true
-            }
+            onClicked: root.askRemove("file", modelData, "Move Sound to Trash?")
           }
         }
       }
@@ -472,5 +583,23 @@ Item {
     }
   }
   }
+  }
+
+  ConfirmDialog {
+    id: confirmDialog
+    anchors.fill: parent
+    confirmText: "Remove"
+    onCanceled: { opened = false; root.pendingRemove = null }
+    onConfirmed: {
+      opened = false
+      var pending = root.pendingRemove
+      root.pendingRemove = null
+      if (!pending) return
+      if (pending.kind === "rule") root.removeRule(pending.payload)
+      else if (pending.kind === "file") {
+        remover.command = ["gio", "trash", root.soundsDir + "/" + pending.payload]
+        remover.running = true
+      }
+    }
   }
 }
