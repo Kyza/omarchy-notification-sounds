@@ -381,7 +381,16 @@ Item {
                 spacing: Style.spacing.sm
 
                 // Collapsed row: summary plus the always-useful actions.
+                // Whole header toggles; declared first so the buttons above
+                // still get their own clicks.
+                MouseArea {
+                  anchors.fill: headerRow
+                  hoverEnabled: true
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: root.toggleRule(modelData.index)
+                }
                 Row {
+                  id: headerRow
                   width: parent.width
                   spacing: Style.spacing.lg
                   Button {
