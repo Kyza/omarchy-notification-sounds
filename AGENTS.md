@@ -22,15 +22,14 @@ Run both gates before any publish/submit step:
 
    Patterns that have already shaped this code and must not regress:
    - Never build shell source from configured paths or notification text. Pass values as positional arguments to a fixed script (`["bash", "-c", "cat \"$1\"", "bash", path]`).
-   - Never run unbounded regular expressions on the shell UI thread. Rule matching lives in `MatchWorker.js` (WorkerScript) with a hard deadline and capped input/pattern sizes.
+   - Never run unbounded regular expressions on the shell UI thread. Rule matching runs as a killable subprocess (`bash` + `rg --pcre2`) with a fixed deadline, at most one match in flight, and no backlog.
    - No `curl | sh`, unpinned remote execution, passwordless sudo rules, or privileged control from shared temp files.
 
 Submission mechanics live in the marketplace [`SUBMISSION.md`](https://github.com/omacom/omarchy-plugin-marketplace/blob/main/SUBMISSION.md).
 
 ## Architecture
 
-- `Service.qml` - shell service: polls `~/.local/state/omarchy/notifications/`, matches rules, plays sounds with `paplay`.
-- `MatchWorker.js` - regex matching off the UI thread.
+- `Service.qml` - shell service: polls `~/.local/state/omarchy/notifications/`, matches rules in a killable `bash` + `rg --pcre2` subprocess, plays sounds with `paplay`.
 - `Panel.qml` - tray bell + settings popup; `SettingsContent.qml` - the settings UI (rules + sound library).
 - Config: `~/.config/omarchy/notification-sounds.json`. Sound library: `~/.local/share/sounds/hermes`.
 

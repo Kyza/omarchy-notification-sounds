@@ -24,9 +24,9 @@ Item {
   property bool primed: false
   property bool dnd: false
   property var queue: []
-  property int matchSeq: 0
-  // id -> default sound, for matches still in flight in the worker.
-  property var pending: ({})
+  // Default sound for the match currently running.
+  property string matchFallback: ""
+  property bool matchTimedOut: false
 
   function applySettings(cfg) {
     var next = { enabled: true, volume: 0.35, "default": "", rules: [] }
@@ -64,18 +64,38 @@ Item {
     primed = true
   }
 
+  // Fixed script: the matcher reads the rules from the config file itself,
+  // and the app and title ride as arguments. It is a killable subprocess, so
+  // a pathological regex costs at most the deadline.
+  readonly property string matchScript: "app=\"$1\"; title=\"$2\"; config=\"$3\"\n" +
+    "while IFS=$'\\x01' read -r rapp rtitle rsound rvol; do\n" +
+    "  if [ -n \"$rapp\" ] && ! printf '%s' \"$app\" | rg --pcre2 -qi -- \"$rapp\"; then continue; fi\n" +
+    "  if [ -n \"$rtitle\" ] && ! printf '%s' \"$title\" | rg --pcre2 -qi -- \"$rtitle\"; then continue; fi\n" +
+    "  printf '%s\\t%s\\n' \"$rsound\" \"$rvol\"\n" +
+    "  exit 0\n" +
+    "done < <(jq -r '.rules[]? | [(.app // \"\"), (.title // \"\"), (.sound // \"\"), ((.volume // -1) | tostring)] | join(\"\\u0001\")' -- \"$config\" 2>/dev/null)\n" +
+    "exit 1"
+
   function enqueue(row) {
     if (dnd || !settings.enabled) return
+    // One match in flight and no backlog: under sustained arrivals extra
+    // notifications are dropped instead of queued behind a slow match.
+    if (matcher.running) return
     if ((settings.rules || []).length === 0 && !settings["default"]) return
-    root.matchSeq += 1
-    root.pending[root.matchSeq] = settings["default"] || ""
-    matcher.sendMessage({
-      id: root.matchSeq,
-      rules: settings.rules || [],
-      app: String(row.app || ""),
-      summary: String(row.summary || "")
-    })
-    matchDeadline.restart()
+    root.matchTimedOut = false
+    root.matchFallback = settings["default"] || ""
+    matcher.command = ["bash", "-c", root.matchScript, "bash", String(row.app || ""), String(row.summary || ""), root.configPath]
+    matcher.running = true
+    matchDeadline.start()
+  }
+
+  function finishMatch(text) {
+    matchDeadline.stop()
+    if (root.matchTimedOut) return
+    var line = String(text || "").split("\n")[0]
+    if (!line) { root.playSound(root.matchFallback, -1); return }
+    var parts = line.split("\t")
+    root.playSound(parts[0], parts.length > 1 ? Number(parts[1]) : -1)
   }
 
   function playSound(file, volume) {
@@ -113,29 +133,25 @@ Item {
     onExited: root.consume(readerOut.text || "")
   }
 
-  WorkerScript {
+  Process {
     id: matcher
-    source: "MatchWorker.js"
-    onMessage: function(message) {
-      if (!message || root.pending[message.id] === undefined) return
-      var fallback = root.pending[message.id]
-      delete root.pending[message.id]
-      if (Object.keys(root.pending).length === 0) matchDeadline.stop()
-      root.playSound(message.matched ? message.sound : fallback, message.volume)
+    stdout: StdioCollector {
+      id: matcherOut
+      waitForEnd: true
     }
+    onExited: root.finishMatch(matcherOut.text)
   }
 
-  // Hard deadline: a pathological regex never holds the decision open, and
-  // the worker is reset so matches cannot pile up behind a stuck one.
-  // shortcut: reloading the source may not kill an already-stuck thread,
-  // upgrade when Quickshell exposes worker termination.
+  // Fixed deadline, armed once per match and never restarted: the process is
+  // killed instead of waited out, so the timeout cannot slide under new
+  // arrivals and nothing can pile up behind a stuck regex.
   Timer {
     id: matchDeadline
-    interval: 50
+    interval: 100
     onTriggered: {
-      root.pending = ({})
-      matcher.source = ""
-      matcher.source = "MatchWorker.js"
+      if (!matcher.running) return
+      root.matchTimedOut = true
+      matcher.running = false
     }
   }
 
