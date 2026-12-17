@@ -44,6 +44,9 @@ Item {
   implicitWidth: Style.space(380)
   implicitHeight: layout.implicitHeight
 
+  // Height cap for the scroll area; the preview render raises it to show all.
+  property real maxHeight: Style.space(520)
+
   function normalize(raw) {
     var next = { enabled: true, volume: 0.35, "default": "", rules: [] }
     if (raw && typeof raw === "object") {
@@ -221,7 +224,7 @@ Item {
     ScrollView {
       id: scroll
       width: parent.width
-      height: Math.min(column.implicitHeight, Style.space(520))
+      height: Math.min(column.implicitHeight, root.maxHeight)
       clip: true
       ScrollBar.vertical.policy: ScrollBar.AsNeeded
 
