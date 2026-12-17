@@ -32,6 +32,8 @@ Item {
   property var cfg: ({ enabled: true, volume: 0.35, "default": "", rules: [] })
   property var soundFiles: []
   property var ruleList: []
+  // Rule index -> expanded in the editor. Collapsed by default.
+  property var expandedRules: ({})
   // Pending destructive action shown in the confirm dialog.
   property var pendingRemove: null
 
@@ -39,6 +41,14 @@ Item {
     root.pendingRemove = { kind: kind, payload: payload }
     confirmDialog.message = message
     confirmDialog.opened = true
+  }
+
+  function toggleRule(index) {
+    var next = ({})
+    var keys = Object.keys(root.expandedRules)
+    for (var i = 0; i < keys.length; i++) next[keys[i]] = root.expandedRules[keys[i]]
+    next[index] = !next[index]
+    root.expandedRules = next
   }
 
   implicitWidth: Style.space(380)
@@ -80,14 +90,21 @@ Item {
 
   function refresh() {
     root.ruleList = (root.cfg.rules || []).map(function(r, i) {
+      var bits = []
+      if (String(r.app || "")) bits.push(String(r.app))
+      if (String(r.title || "")) bits.push(String(r.title))
+      if (String(r.body || "")) bits.push(String(r.body))
       return {
         index: i,
         app: String(r.app || ""),
         title: String(r.title || ""),
+        body: String(r.body || ""),
         sound: String(r.sound || ""),
         volume: typeof r.volume === "number" ? r.volume : -1,
         appValid: root.validRegex(r.app),
-        titleValid: root.validRegex(r.title)
+        titleValid: root.validRegex(r.title),
+        bodyValid: root.validRegex(r.body),
+        summary: (bits.length ? bits.join(" · ") : "Any Notification") + " → " + root.soundLabel(r.sound)
       }
     })
   }
@@ -99,19 +116,20 @@ Item {
     writer.running = true
   }
 
-  function setRule(index, app, title, sound) {
+  function setRule(index, app, title, body, sound) {
     var rules = JSON.parse(JSON.stringify(root.cfg.rules || []))
     if (!rules[index]) return
     if (app !== null) rules[index].app = app
     if (title !== null) rules[index].title = title
+    if (body !== null) rules[index].body = body
     if (sound !== null) rules[index].sound = sound
     root.cfg.rules = rules
     root.commit()
   }
 
-  function addRule(app, title, sound) {
+  function addRule(app, title, body, sound) {
     if (!sound) return
-    root.cfg.rules = (root.cfg.rules || []).concat([{ app: app, title: title, sound: sound }])
+    root.cfg.rules = (root.cfg.rules || []).concat([{ app: app, title: title, body: body, sound: sound }])
     root.commit()
   }
 
@@ -233,165 +251,89 @@ Item {
         width: scroll.availableWidth
         spacing: Style.spacing.xl
 
-    Column {
-      width: parent.width
-      spacing: Style.spacing.xl
-      visible: root.tab === "rules"
-
-      Row {
-        width: parent.width
-        Text {
-          id: masterLabel
-          width: parent.width - masterSwitch.width
-          height: parent.height
-          verticalAlignment: Text.AlignVCenter
-          text: "Notification Sounds"
-          color: root.foreground
-          font.family: Style.font.family
-          font.pixelSize: Style.font.heading
-          font.bold: true
-          font.underline: masterLabelMouse.containsMouse
-          MouseArea {
-            id: masterLabelMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: { root.cfg.enabled = !root.cfg.enabled; root.commit() }
-          }
-        }
-        ToggleSwitch {
-          id: masterSwitch
-          checked: root.cfg.enabled
-          onToggled: { root.cfg.enabled = !checked; root.commit() }
-        }
-      }
-
-      Text {
-        width: parent.width
-        text: "Plays a sound when a notification arrives, mapped per app."
-        wrapMode: Text.WordWrap
-        color: Qt.darker(root.foreground, 1.4)
-        font.family: Style.font.family
-        font.pixelSize: Style.font.caption
-      }
-
-      Column {
-        width: parent.width
-        spacing: Style.spacing.md
-        PanelSectionHeader { text: "Volume"; foreground: root.foreground }
-        Item {
+        Column {
           width: parent.width
-          height: Math.max(volumeSlider.implicitHeight, volumeLabel.implicitHeight)
-          PanelSlider {
-            id: volumeSlider
-            anchors.left: parent.left
-            anchors.right: volumeLabel.left
-            anchors.rightMargin: Style.spacing.lg
-            anchors.verticalCenter: parent.verticalCenter
-            bar: null
-            minimum: 0
-            maximum: 1
-            step: 0.05
-            value: root.cfg.volume
-            onMoved: function(value) { root.cfg.volume = Math.round(value * 100) / 100; root.commit() }
-          }
-          Text {
-            id: volumeLabel
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            text: Math.round(root.cfg.volume * 100) + "%"
-            color: root.foreground
-            font.family: Style.font.family
-            font.pixelSize: Style.font.body
-          }
-        }
-      }
+          spacing: Style.spacing.xl
+          visible: root.tab === "rules"
 
-      Column {
-        width: parent.width
-        spacing: Style.spacing.md
-        PanelSectionHeader { text: "Default Sound"; foreground: root.foreground }
-        Text {
-          width: parent.width
-          text: "Used when no rule matches."
-          wrapMode: Text.WordWrap
-          color: Qt.darker(root.foreground, 1.4)
-          font.family: Style.font.family
-          font.pixelSize: Style.font.caption
-        }
-        Row {
-          width: parent.width
-          spacing: Style.spacing.lg
-          Dropdown {
-            id: defaultSound
-            width: parent.width - previewDefault.width - parent.spacing
-            value: root.cfg["default"]
-            options: root.soundOptionsFor(root.cfg["default"])
-            onChanged: function(v) { root.cfg["default"] = v; root.commit() }
-          }
-          Button {
-            id: previewDefault
-            text: "▶"
-            tooltipText: "Preview"
-            onClicked: root.preview(root.cfg["default"])
-          }
-        }
-      }
-
-      Column {
-        width: parent.width
-        spacing: Style.spacing.md
-        PanelSectionHeader { text: "Rules"; foreground: root.foreground }
-        Text {
-          width: parent.width
-          text: "Checked top to bottom, highest priority first. App and Title are regexes searched inside the value; anchor with ^ and $ for exact matches. An empty field matches anything."
-          wrapMode: Text.WordWrap
-          color: Qt.darker(root.foreground, 1.4)
-          font.family: Style.font.family
-          font.pixelSize: Style.font.caption
-        }
-        ListView {
-          id: ruleView
-          width: parent.width
-          height: Math.min(contentHeight, Style.space(280))
-          clip: true
-          spacing: Style.spacing.md
-          model: root.ruleList
-          delegate: Column {
-            required property var modelData
-            width: ruleView.width
-            spacing: Style.spacing.sm
-            Row {
-              width: parent.width
-              spacing: Style.spacing.lg
-              Text {
-                id: ruleNumber
-                anchors.verticalCenter: parent.verticalCenter
-                text: String(modelData.index + 1)
-                color: Commons.Color.accent
-                font.family: Style.font.family
-                font.pixelSize: Style.font.body
-                font.bold: true
-              }
-              TextField {
-                id: ruleApp
-                width: (parent.width - ruleNumber.width - parent.spacing * 2) / 2
-                text: modelData.app
-                placeholderText: "App Regex"
-                onEditingFinished: root.setRule(modelData.index, text, null, null)
-              }
-              TextField {
-                id: ruleTitle
-                width: (parent.width - ruleNumber.width - parent.spacing * 2) / 2
-                text: modelData.title
-                placeholderText: "Title Regex"
-                onEditingFinished: root.setRule(modelData.index, null, text, null)
+          Row {
+            width: parent.width
+            Text {
+              id: masterLabel
+              width: parent.width - masterSwitch.width
+              height: parent.height
+              verticalAlignment: Text.AlignVCenter
+              text: "Notification Sounds"
+              color: root.foreground
+              font.family: Style.font.family
+              font.pixelSize: Style.font.heading
+              font.bold: true
+              font.underline: masterLabelMouse.containsMouse
+              MouseArea {
+                id: masterLabelMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: { root.cfg.enabled = !root.cfg.enabled; root.commit() }
               }
             }
+            ToggleSwitch {
+              id: masterSwitch
+              checked: root.cfg.enabled
+              onToggled: { root.cfg.enabled = !checked; root.commit() }
+            }
+          }
+
+          Text {
+            width: parent.width
+            text: "Plays a sound when a notification arrives, mapped per app."
+            wrapMode: Text.WordWrap
+            color: Qt.darker(root.foreground, 1.4)
+            font.family: Style.font.family
+            font.pixelSize: Style.font.caption
+          }
+
+          Column {
+            width: parent.width
+            spacing: Style.spacing.md
+            PanelSectionHeader { text: "Volume"; foreground: root.foreground }
+            Item {
+              width: parent.width
+              height: Math.max(volumeSlider.implicitHeight, volumeLabel.implicitHeight)
+              PanelSlider {
+                id: volumeSlider
+                anchors.left: parent.left
+                anchors.right: volumeLabel.left
+                anchors.rightMargin: Style.spacing.lg
+                anchors.verticalCenter: parent.verticalCenter
+                bar: null
+                minimum: 0
+                maximum: 1
+                step: 0.05
+                value: root.cfg.volume
+                onMoved: function(value) { root.cfg.volume = Math.round(value * 100) / 100; root.commit() }
+              }
+              Text {
+                id: volumeLabel
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                text: Math.round(root.cfg.volume * 100) + "%"
+                color: root.foreground
+                font.family: Style.font.family
+                font.pixelSize: Style.font.body
+              }
+            }
+          }
+
+          Column {
+            width: parent.width
+            spacing: Style.spacing.md
+            PanelSectionHeader { text: "Default Sound"; foreground: root.foreground }
             Text {
-              visible: !modelData.appValid || !modelData.titleValid
-              text: "Invalid Regex"
-              color: Commons.Color.urgent
+              width: parent.width
+              text: "Used when no rule matches."
+              wrapMode: Text.WordWrap
+              color: Qt.darker(root.foreground, 1.4)
               font.family: Style.font.family
               font.pixelSize: Style.font.caption
             }
@@ -399,223 +341,345 @@ Item {
               width: parent.width
               spacing: Style.spacing.lg
               Dropdown {
-                id: ruleSound
-                width: parent.width - previewRule.width - removeRule.width - moveUp.width - moveDown.width - parent.spacing * 4
-                value: modelData.sound
-                options: root.soundOptionsFor(modelData.sound)
-                onChanged: function(v) { root.setRule(modelData.index, null, null, v) }
+                id: defaultSound
+                width: parent.width - previewDefault.width - parent.spacing
+                value: root.cfg["default"]
+                options: root.soundOptionsFor(root.cfg["default"])
+                onChanged: function(v) { root.cfg["default"] = v; root.commit() }
               }
               Button {
-                id: previewRule
+                id: previewDefault
                 text: "▶"
                 tooltipText: "Preview"
-                onClicked: root.preview(modelData.sound)
-              }
-              Button {
-                id: moveUp
-                text: "▲"
-                tooltipText: "Higher Priority"
-                enabled: modelData.index > 0
-                onClicked: root.moveRule(modelData.index, -1)
-              }
-              Button {
-                id: moveDown
-                text: "▼"
-                tooltipText: "Lower Priority"
-                enabled: modelData.index < root.ruleList.length - 1
-                onClicked: root.moveRule(modelData.index, 1)
-              }
-              Button {
-                id: removeRule
-                text: "✕"
-                tooltipText: "Remove"
-                onClicked: root.askRemove("rule", modelData.index, "Remove Rule?")
+                onClicked: root.preview(root.cfg["default"])
               }
             }
-            Item {
+          }
+
+          Column {
+            width: parent.width
+            spacing: Style.spacing.md
+            PanelSectionHeader { text: "Rules"; foreground: root.foreground }
+            Text {
               width: parent.width
-              height: Math.max(ruleDefaultVolume.implicitHeight, ruleVolumeLabel.implicitHeight, ruleVolumeSlider.implicitHeight, ruleVolumeText.implicitHeight)
-              ToggleSwitch {
-                id: ruleDefaultVolume
-                anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
-                checked: modelData.volume < 0
-                // checked is the state BEFORE the click: on -> wants a custom level.
-                onToggled: root.setRuleVolume(modelData.index, checked ? root.cfg.volume : null)
-              }
-              Text {
-                id: ruleVolumeLabel
-                anchors.left: ruleDefaultVolume.right
-                anchors.leftMargin: Style.spacing.lg
-                anchors.verticalCenter: parent.verticalCenter
-                text: "Default Volume"
-                color: root.foreground
-                font.family: Style.font.family
-                font.pixelSize: Style.font.body
-                font.underline: ruleVolumeLabelMouse.containsMouse
-                MouseArea {
-                  id: ruleVolumeLabelMouse
-                  anchors.fill: parent
-                  hoverEnabled: true
-                  cursorShape: Qt.PointingHandCursor
-                  onClicked: root.setRuleVolume(modelData.index, modelData.volume < 0 ? root.cfg.volume : null)
+              text: "Checked top to bottom, highest priority first. A rule matches when every non-empty Regex matches its field (App, Title, Body); anchor with ^ and $ for exact matches."
+              wrapMode: Text.WordWrap
+              color: Qt.darker(root.foreground, 1.4)
+              font.family: Style.font.family
+              font.pixelSize: Style.font.caption
+            }
+            ListView {
+              id: ruleView
+              width: parent.width
+              height: Math.min(contentHeight, Style.space(280))
+              clip: true
+              spacing: Style.spacing.md
+              model: root.ruleList
+              delegate: Column {
+                required property var modelData
+                width: ruleView.width
+                spacing: Style.spacing.sm
+
+                // Collapsed row: summary plus the always-useful actions.
+                Row {
+                  width: parent.width
+                  spacing: Style.spacing.lg
+                  Button {
+                    id: expandRule
+                    text: root.expandedRules[modelData.index] ? "▾" : "▸"
+                    tooltipText: root.expandedRules[modelData.index] ? "Collapse" : "Expand"
+                    onClicked: root.toggleRule(modelData.index)
+                  }
+                  Text {
+                    id: ruleNumber
+                    height: parent.height
+                    verticalAlignment: Text.AlignVCenter
+                    text: String(modelData.index + 1)
+                    color: Commons.Color.accent
+                    font.family: Style.font.family
+                    font.pixelSize: Style.font.body
+                    font.bold: true
+                  }
+                  Text {
+                    id: ruleSummary
+                    width: parent.width - expandRule.width - ruleNumber.width - moveUp.width - moveDown.width - removeRule.width - parent.spacing * 5
+                    height: parent.height
+                    verticalAlignment: Text.AlignVCenter
+                    text: (modelData.appValid && modelData.titleValid && modelData.bodyValid ? "" : "⚠ ") + modelData.summary
+                    elide: Text.ElideRight
+                    color: root.foreground
+                    font.family: Style.font.family
+                    font.pixelSize: Style.font.body
+                  }
+                  Button {
+                    id: moveUp
+                    text: "▲"
+                    tooltipText: "Higher Priority"
+                    enabled: modelData.index > 0
+                    onClicked: root.moveRule(modelData.index, -1)
+                  }
+                  Button {
+                    id: moveDown
+                    text: "▼"
+                    tooltipText: "Lower Priority"
+                    enabled: modelData.index < root.ruleList.length - 1
+                    onClicked: root.moveRule(modelData.index, 1)
+                  }
+                  Button {
+                    id: removeRule
+                    text: "✕"
+                    tooltipText: "Remove"
+                    onClicked: root.askRemove("rule", modelData.index, "Remove Rule?")
+                  }
+                }
+
+                // Editor, only when expanded.
+                Column {
+                  width: parent.width
+                  spacing: Style.spacing.sm
+                  visible: !!root.expandedRules[modelData.index]
+
+                  Row {
+                    width: parent.width
+                    spacing: Style.spacing.lg
+                    TextField {
+                      id: ruleApp
+                      width: (parent.width - parent.spacing) / 2
+                      text: modelData.app
+                      placeholderText: "App Regex"
+                      onEditingFinished: root.setRule(modelData.index, text, null, null, null)
+                    }
+                    TextField {
+                      id: ruleTitle
+                      width: (parent.width - parent.spacing) / 2
+                      text: modelData.title
+                      placeholderText: "Title Regex"
+                      onEditingFinished: root.setRule(modelData.index, null, text, null, null)
+                    }
+                  }
+                  TextField {
+                    id: ruleBody
+                    width: parent.width
+                    text: modelData.body
+                    placeholderText: "Body Regex"
+                    onEditingFinished: root.setRule(modelData.index, null, null, text, null)
+                  }
+                  Row {
+                    width: parent.width
+                    spacing: Style.spacing.lg
+                    Dropdown {
+                      id: ruleSound
+                      width: parent.width - previewRule.width - parent.spacing
+                      value: modelData.sound
+                      options: root.soundOptionsFor(modelData.sound)
+                      onChanged: function(v) { root.setRule(modelData.index, null, null, null, v) }
+                    }
+                    Button {
+                      id: previewRule
+                      text: "▶"
+                      tooltipText: "Preview"
+                      onClicked: root.preview(modelData.sound)
+                    }
+                  }
+                  Text {
+                    visible: !modelData.appValid || !modelData.titleValid || !modelData.bodyValid
+                    text: "Invalid Regex: this rule cannot match"
+                    color: Commons.Color.urgent
+                    font.family: Style.font.family
+                    font.pixelSize: Style.font.caption
+                  }
+                  Item {
+                    width: parent.width
+                    height: Math.max(ruleDefaultVolume.implicitHeight, ruleVolumeLabel.implicitHeight, ruleVolumeSlider.implicitHeight, ruleVolumeText.implicitHeight)
+                    ToggleSwitch {
+                      id: ruleDefaultVolume
+                      anchors.left: parent.left
+                      anchors.verticalCenter: parent.verticalCenter
+                      checked: modelData.volume < 0
+                      // checked is the state BEFORE the click: on -> wants a custom level.
+                      onToggled: root.setRuleVolume(modelData.index, checked ? root.cfg.volume : null)
+                    }
+                    Text {
+                      id: ruleVolumeLabel
+                      anchors.left: ruleDefaultVolume.right
+                      anchors.leftMargin: Style.spacing.lg
+                      anchors.verticalCenter: parent.verticalCenter
+                      text: "Default Volume"
+                      color: root.foreground
+                      font.family: Style.font.family
+                      font.pixelSize: Style.font.body
+                      font.underline: ruleVolumeLabelMouse.containsMouse
+                      MouseArea {
+                        id: ruleVolumeLabelMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.setRuleVolume(modelData.index, modelData.volume < 0 ? root.cfg.volume : null)
+                      }
+                    }
+                    PanelSlider {
+                      id: ruleVolumeSlider
+                      anchors.left: ruleVolumeLabel.right
+                      anchors.leftMargin: Style.spacing.lg
+                      anchors.right: ruleVolumeText.left
+                      anchors.rightMargin: Style.spacing.lg
+                      anchors.verticalCenter: parent.verticalCenter
+                      enabled: !ruleDefaultVolume.checked
+                      opacity: enabled ? 1 : 0.45
+                      value: modelData.volume < 0 ? root.cfg.volume : modelData.volume
+                      onMoved: function(value) { root.setRuleVolume(modelData.index, Math.round(value * 100) / 100) }
+                    }
+                    Text {
+                      id: ruleVolumeText
+                      anchors.right: parent.right
+                      anchors.verticalCenter: parent.verticalCenter
+                      text: Math.round((modelData.volume < 0 ? root.cfg.volume : modelData.volume) * 100) + "%"
+                      color: root.foreground
+                      font.family: Style.font.family
+                      font.pixelSize: Style.font.body
+                    }
+                  }
+                }
+
+                PanelSeparator {
+                  visible: modelData.index < root.ruleList.length - 1
+                  foreground: root.foreground
                 }
               }
-              PanelSlider {
-                id: ruleVolumeSlider
-                anchors.left: ruleVolumeLabel.right
-                anchors.leftMargin: Style.spacing.lg
-                anchors.right: ruleVolumeText.left
-                anchors.rightMargin: Style.spacing.lg
-                anchors.verticalCenter: parent.verticalCenter
-                enabled: !ruleDefaultVolume.checked
-                opacity: enabled ? 1 : 0.45
-                value: modelData.volume < 0 ? root.cfg.volume : modelData.volume
-                onMoved: function(value) { root.setRuleVolume(modelData.index, Math.round(value * 100) / 100) }
+            }
+            Text {
+              visible: root.ruleList.length === 0
+              text: "No rules yet. Add one below."
+              color: Qt.darker(root.foreground, 1.4)
+              font.family: Style.font.family
+              font.pixelSize: Style.font.caption
+            }
+            PanelSeparator { foreground: root.foreground }
+            Column {
+              width: parent.width
+              spacing: Style.spacing.sm
+              PanelSectionHeader { text: "Add Rule"; foreground: root.foreground }
+              Row {
+                width: parent.width
+                spacing: Style.spacing.lg
+                TextField {
+                  id: newRuleApp
+                  width: (parent.width - parent.spacing) / 2
+                  placeholderText: "App Regex"
+                }
+                TextField {
+                  id: newRuleTitle
+                  width: (parent.width - parent.spacing) / 2
+                  placeholderText: "Title Regex"
+                }
               }
+              Row {
+                width: parent.width
+                spacing: Style.spacing.lg
+                TextField {
+                  id: newRuleBody
+                  width: parent.width * 0.32
+                  placeholderText: "Body Regex"
+                }
+                Dropdown {
+                  id: newRuleSound
+                  width: parent.width - newRuleBody.width - addRule.width - parent.spacing * 2
+                  value: ""
+                  options: root.soundOptionsFor("")
+                }
+                Button {
+                  id: addRule
+                  text: "+"
+                  tooltipText: "Add Rule"
+                  onClicked: {
+                    if (!newRuleSound.value) return
+                    root.addRule(newRuleApp.text.trim(), newRuleTitle.text.trim(), newRuleBody.text.trim(), newRuleSound.value)
+                    newRuleApp.text = ""
+                    newRuleTitle.text = ""
+                    newRuleBody.text = ""
+                    newRuleSound.value = ""
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        Column {
+          width: parent.width
+          spacing: Style.spacing.xl
+          visible: root.tab === "sounds"
+
+          Text {
+            width: parent.width
+            text: "Sound Library"
+            color: root.foreground
+            font.family: Style.font.family
+            font.pixelSize: Style.font.heading
+            font.bold: true
+          }
+
+          Text {
+            width: parent.width
+            text: "Files in ~/.local/share/sounds/hermes. Adding a sound copies the file you pick into this folder."
+            wrapMode: Text.WordWrap
+            color: Qt.darker(root.foreground, 1.4)
+            font.family: Style.font.family
+            font.pixelSize: Style.font.caption
+          }
+
+          Button {
+            text: "Add Sound…"
+            onClicked: picker.running = true
+          }
+
+          ListView {
+            id: fileView
+            width: parent.width
+            height: Math.min(contentHeight, Style.space(280))
+            clip: true
+            spacing: Style.spacing.sm
+            model: root.soundFiles
+            delegate: Row {
+              required property var modelData
+              width: fileView.width
+              spacing: Style.spacing.lg
               Text {
-                id: ruleVolumeText
-                anchors.right: parent.right
+                id: soundNameText
+                width: parent.width - previewFile.width - removeFile.width - parent.spacing * 2
                 anchors.verticalCenter: parent.verticalCenter
-                text: Math.round((modelData.volume < 0 ? root.cfg.volume : modelData.volume) * 100) + "%"
+                text: modelData
+                elide: Text.ElideMiddle
                 color: root.foreground
                 font.family: Style.font.family
                 font.pixelSize: Style.font.body
               }
-            }
-            PanelSeparator {
-              visible: modelData.index < root.ruleList.length - 1
-              foreground: root.foreground
-            }
-          }
-        }
-        Text {
-          visible: root.ruleList.length === 0
-          text: "No rules yet. Add one below."
-          color: Qt.darker(root.foreground, 1.4)
-          font.family: Style.font.family
-          font.pixelSize: Style.font.caption
-        }
-        PanelSeparator { foreground: root.foreground }
-        Column {
-          width: parent.width
-          spacing: Style.spacing.sm
-          PanelSectionHeader { text: "Add Rule"; foreground: root.foreground }
-          Row {
-            width: parent.width
-            spacing: Style.spacing.lg
-            TextField {
-              id: newRuleApp
-              width: (parent.width - parent.spacing) / 2
-              placeholderText: "App Regex"
-            }
-            TextField {
-              id: newRuleTitle
-              width: (parent.width - parent.spacing) / 2
-              placeholderText: "Title Regex"
-            }
-          }
-          Row {
-            width: parent.width
-            spacing: Style.spacing.lg
-            Dropdown {
-              id: newRuleSound
-              width: parent.width - addRule.width - parent.spacing
-              value: ""
-              options: root.soundOptionsFor("")
-            }
-            Button {
-              id: addRule
-              text: "+"
-              tooltipText: "Add Rule"
-              onClicked: {
-                if (!newRuleSound.value) return
-                root.addRule(newRuleApp.text.trim(), newRuleTitle.text.trim(), newRuleSound.value)
-                newRuleApp.text = ""
-                newRuleTitle.text = ""
-                newRuleSound.value = ""
+              Button {
+                id: previewFile
+                text: "▶"
+                tooltipText: "Preview"
+                onClicked: root.preview(root.soundsDir + "/" + modelData)
+              }
+              Button {
+                id: removeFile
+                text: "✕"
+                tooltipText: "Remove"
+                onClicked: root.askRemove("file", modelData, "Move Sound to Trash?")
               }
             }
           }
-        }
-      }
-    }
 
-    Column {
-      width: parent.width
-      spacing: Style.spacing.xl
-      visible: root.tab === "sounds"
-
-      Text {
-        width: parent.width
-        text: "Sound Library"
-        color: root.foreground
-        font.family: Style.font.family
-        font.pixelSize: Style.font.heading
-        font.bold: true
-      }
-
-      Text {
-        width: parent.width
-        text: "Files in ~/.local/share/sounds/hermes. Adding a sound copies the file you pick into this folder."
-        wrapMode: Text.WordWrap
-        color: Qt.darker(root.foreground, 1.4)
-        font.family: Style.font.family
-        font.pixelSize: Style.font.caption
-      }
-
-      Button {
-        text: "Add Sound…"
-        onClicked: picker.running = true
-      }
-
-      ListView {
-        id: fileView
-        width: parent.width
-        height: Math.min(contentHeight, Style.space(280))
-        clip: true
-        spacing: Style.spacing.sm
-        model: root.soundFiles
-        delegate: Row {
-          required property var modelData
-          width: fileView.width
-          spacing: Style.spacing.lg
           Text {
-            id: soundNameText
-            width: parent.width - previewFile.width - removeFile.width - parent.spacing * 2
-            anchors.verticalCenter: parent.verticalCenter
-            text: modelData
-            elide: Text.ElideMiddle
-            color: root.foreground
+            width: parent.width
+            visible: root.soundFiles.length === 0
+            text: "No sounds yet. Add one above."
+            color: Qt.darker(root.foreground, 1.4)
             font.family: Style.font.family
-            font.pixelSize: Style.font.body
-          }
-          Button {
-            id: previewFile
-            text: "▶"
-            tooltipText: "Preview"
-            onClicked: root.preview(root.soundsDir + "/" + modelData)
-          }
-          Button {
-            id: removeFile
-            text: "✕"
-            tooltipText: "Remove"
-            onClicked: root.askRemove("file", modelData, "Move Sound to Trash?")
+            font.pixelSize: Style.font.caption
           }
         }
       }
-
-      Text {
-        width: parent.width
-        visible: root.soundFiles.length === 0
-        text: "No sounds yet. Add one above."
-        color: Qt.darker(root.foreground, 1.4)
-        font.family: Style.font.family
-        font.pixelSize: Style.font.caption
-      }
     }
-  }
-  }
   }
 
   ConfirmDialog {

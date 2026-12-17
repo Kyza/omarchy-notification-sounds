@@ -67,13 +67,14 @@ Item {
   // Fixed script: the matcher reads the rules from the config file itself,
   // and the app and title ride as arguments. It is a killable subprocess, so
   // a pathological regex costs at most the deadline.
-  readonly property string matchScript: "app=\"$1\"; title=\"$2\"; config=\"$3\"\n" +
-    "while IFS=$'\\x01' read -r rapp rtitle rsound rvol; do\n" +
+  readonly property string matchScript: "app=\"$1\"; title=\"$2\"; body=\"$3\"; config=\"$4\"\n" +
+    "while IFS=$'\\x01' read -r rapp rtitle rbody rsound rvol; do\n" +
     "  if [ -n \"$rapp\" ] && ! printf '%s' \"$app\" | rg --pcre2 -qi -- \"$rapp\"; then continue; fi\n" +
     "  if [ -n \"$rtitle\" ] && ! printf '%s' \"$title\" | rg --pcre2 -qi -- \"$rtitle\"; then continue; fi\n" +
+    "  if [ -n \"$rbody\" ] && ! printf '%s' \"$body\" | rg --pcre2 -qi -- \"$rbody\"; then continue; fi\n" +
     "  printf '%s\\t%s\\n' \"$rsound\" \"$rvol\"\n" +
     "  exit 0\n" +
-    "done < <(jq -r '.rules[]? | [(.app // \"\"), (.title // \"\"), (.sound // \"\"), ((.volume // -1) | tostring)] | join(\"\\u0001\")' -- \"$config\" 2>/dev/null)\n" +
+    "done < <(jq -r '.rules[]? | [(.app // \"\"), (.title // \"\"), (.body // \"\"), (.sound // \"\"), ((.volume // -1) | tostring)] | join(\"\\u0001\")' -- \"$config\" 2>/dev/null)\n" +
     "exit 1"
 
   function enqueue(row) {
@@ -84,7 +85,7 @@ Item {
     if ((settings.rules || []).length === 0 && !settings["default"]) return
     root.matchTimedOut = false
     root.matchFallback = settings["default"] || ""
-    matcher.command = ["bash", "-c", root.matchScript, "bash", String(row.app || ""), String(row.summary || ""), root.configPath]
+    matcher.command = ["bash", "-c", root.matchScript, "bash", String(row.app || ""), String(row.summary || ""), String(row.body || ""), root.configPath]
     matcher.running = true
     matchDeadline.start()
   }
