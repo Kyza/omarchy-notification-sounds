@@ -25,6 +25,15 @@ Run both gates before any publish/submit step:
    - Never run unbounded regular expressions on the shell UI thread. Rule matching runs as a killable subprocess (`bash` + `rg --pcre2`) with a fixed deadline, at most one match in flight, and no backlog.
    - No `curl | sh`, unpinned remote execution, passwordless sudo rules, or privileged control from shared temp files.
 
+### Preview Image
+
+`preview.png` must be a render of the real settings UI, regenerated (not hand-edited) whenever the UI changes:
+
+- Render it with the **default Omarchy theme** (`omarchy-theme-default`, currently Tokyo Night), never a personal theme, so the listing does not depend on the maintainer's desktop.
+- Use a **demo config** only: no personal rules, contacts, paths, or names from anyone's real setup. Raise `maxHeight` so the whole panel fits without clipping.
+- Recipe: a scratch dir with `shell.qml` = `ShellRoot { Window { Loader { source: "file://<abs>/SettingsContent.qml" ... } } }`, symlinks `Ui` and `Commons` to `/usr/share/omarchy/shell/`, a Timer that sets the demo config, calls `refresh()`, then `card.grabToImage(function(res) { res.saveToFile("<abs>/preview.png") })`. Run it with `QT_QPA_PLATFORM=offscreen quickshell -n -p <dir>`.
+- Inspect the resulting PNG before committing: nothing clipped, theme-consistent, no personal data.
+
 Submission mechanics live in the marketplace [`SUBMISSION.md`](https://github.com/omacom/omarchy-plugin-marketplace/blob/main/SUBMISSION.md).
 
 ## Architecture
