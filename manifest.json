@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "kyza.notification-sounds",
+  "name": "Notification Sounds",
+  "version": "0.2.0",
+  "author": "kyza",
+  "license": "MIT",
+  "description": "Per-app notification sounds, with a tray widget to configure them",
+  "kinds": ["service", "bar-widget"],
+  "entryPoints": {
+    "service": "Service.qml",
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "Notification Sounds",
+    "description": "Per-app notification sounds and their settings",
+    "category": "System",
+    "allowMultiple": false,
+    "defaultSection": "tray"
+  }
+}
