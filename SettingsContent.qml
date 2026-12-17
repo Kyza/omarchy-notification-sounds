@@ -166,7 +166,7 @@ Item {
 
   Process {
     id: soundLister
-    command: ["bash", "-c", "ls -1 " + root.soundsDir + " 2>/dev/null | grep -Ei '\\.(mp3|wav|ogg|oga|flac)$'"]
+    command: ["bash", "-c", "ls -1 \"$1\" 2>/dev/null | grep -Ei '\\.(mp3|wav|ogg|oga|flac)$'", "bash", root.soundsDir]
     stdout: StdioCollector { id: soundOut; waitForEnd: true }
     onExited: {
       root.soundFiles = String(soundOut.text || "").split("\n").filter(function(s) { return s.length > 0 })

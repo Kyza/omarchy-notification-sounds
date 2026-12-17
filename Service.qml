@@ -24,6 +24,9 @@ Item {
   property bool primed: false
   property bool dnd: false
   property var queue: []
+  property int matchSeq: 0
+  // id -> default sound, for matches still in flight in the worker.
+  property var pending: ({})
 
   function applySettings(cfg) {
     var next = { enabled: true, volume: 0.35, "default": "", rules: [] }
@@ -61,36 +64,26 @@ Item {
     primed = true
   }
 
-  function matchRule(row) {
-    var app = String(row.app || "")
-    var summary = String(row.summary || "")
-    // Rules in order. Each field is a regex searched inside the value
-    // (partial match); an empty field matches anything.
-    var rules = settings.rules || []
-    for (var ri = 0; ri < rules.length; ri++) {
-      var rule = rules[ri]
-      if (!rule) continue
-      var ok = true
-      try {
-        if (rule.app && !new RegExp(String(rule.app), "i").test(app)) ok = false
-        if (ok && rule.title && !new RegExp(String(rule.title), "i").test(summary)) ok = false
-      } catch (e) {
-        ok = false
-      }
-      if (ok && rule.sound) return rule
-    }
-    return null
-  }
-
   function enqueue(row) {
     if (dnd || !settings.enabled) return
-    var rule = matchRule(row)
-    var file = rule ? String(rule.sound) : (settings["default"] || "")
+    if ((settings.rules || []).length === 0 && !settings["default"]) return
+    root.matchSeq += 1
+    root.pending[root.matchSeq] = settings["default"] || ""
+    matcher.sendMessage({
+      id: root.matchSeq,
+      rules: settings.rules || [],
+      app: String(row.app || ""),
+      summary: String(row.summary || "")
+    })
+    matchDeadline.restart()
+  }
+
+  function playSound(file, volume) {
     if (!file) return
     if (queue.length >= 4) return
     // A rule's own volume wins; otherwise the global level.
-    var volume = (rule && typeof rule.volume === "number") ? rule.volume : settings.volume
-    queue.push({ file: file, volume: volume })
+    var level = (typeof volume === "number" && volume >= 0) ? volume : settings.volume
+    queue.push({ file: file, volume: level })
     pump()
   }
 
@@ -111,12 +104,39 @@ Item {
 
   Process {
     id: reader
-    command: ["bash", "-c", "printf 'C'; cat " + root.configPath + " 2>/dev/null; printf '\\nQ'; cat " + root.stateDir + "/quiet.json 2>/dev/null; printf '\\nL'; cat " + root.stateDir + "/live.json 2>/dev/null"]
+    // Paths ride as positional args: no shell parsing of configured paths.
+    command: ["bash", "-c", "printf 'C'; cat \"$1\" 2>/dev/null; printf '\\nQ'; cat \"$2\" 2>/dev/null; printf '\\nL'; cat \"$3\" 2>/dev/null", "bash", root.configPath, root.stateDir + "/quiet.json", root.stateDir + "/live.json"]
     stdout: StdioCollector {
       id: readerOut
       waitForEnd: true
     }
     onExited: root.consume(readerOut.text || "")
+  }
+
+  WorkerScript {
+    id: matcher
+    source: "MatchWorker.js"
+    onMessage: function(message) {
+      if (!message || root.pending[message.id] === undefined) return
+      var fallback = root.pending[message.id]
+      delete root.pending[message.id]
+      if (Object.keys(root.pending).length === 0) matchDeadline.stop()
+      root.playSound(message.matched ? message.sound : fallback, message.volume)
+    }
+  }
+
+  // Hard deadline: a pathological regex never holds the decision open, and
+  // the worker is reset so matches cannot pile up behind a stuck one.
+  // shortcut: reloading the source may not kill an already-stuck thread,
+  // upgrade when Quickshell exposes worker termination.
+  Timer {
+    id: matchDeadline
+    interval: 50
+    onTriggered: {
+      root.pending = ({})
+      matcher.source = ""
+      matcher.source = "MatchWorker.js"
+    }
   }
 
   Process {
