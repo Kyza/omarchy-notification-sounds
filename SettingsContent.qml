@@ -238,18 +238,28 @@ Item {
       Row {
         width: parent.width
         Text {
+          id: masterLabel
           width: parent.width - masterSwitch.width
-          anchors.verticalCenter: parent.verticalCenter
+          height: parent.height
+          verticalAlignment: Text.AlignVCenter
           text: "Notification Sounds"
           color: root.foreground
           font.family: Style.font.family
           font.pixelSize: Style.font.heading
           font.bold: true
+          font.underline: masterLabelMouse.containsMouse
+          MouseArea {
+            id: masterLabelMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: { root.cfg.enabled = !root.cfg.enabled; root.commit() }
+          }
         }
         ToggleSwitch {
           id: masterSwitch
           checked: root.cfg.enabled
-          onToggled: { root.cfg.enabled = checked; root.commit() }
+          onToggled: { root.cfg.enabled = !checked; root.commit() }
         }
       }
 
@@ -266,12 +276,15 @@ Item {
         width: parent.width
         spacing: Style.spacing.md
         PanelSectionHeader { text: "Volume"; foreground: root.foreground }
-        Row {
+        Item {
           width: parent.width
-          spacing: Style.spacing.lg
+          height: Math.max(volumeSlider.implicitHeight, volumeLabel.implicitHeight)
           PanelSlider {
             id: volumeSlider
-            width: parent.width - volumeLabel.width - parent.spacing
+            anchors.left: parent.left
+            anchors.right: volumeLabel.left
+            anchors.rightMargin: Style.spacing.lg
+            anchors.verticalCenter: parent.verticalCenter
             bar: null
             minimum: 0
             maximum: 1
@@ -281,8 +294,8 @@ Item {
           }
           Text {
             id: volumeLabel
-            height: parent.height
-            verticalAlignment: Text.AlignVCenter
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
             text: Math.round(root.cfg.volume * 100) + "%"
             color: root.foreground
             font.family: Style.font.family
@@ -416,25 +429,42 @@ Item {
                 onClicked: root.askRemove("rule", modelData.index, "Remove Rule?")
               }
             }
-            Row {
+            Item {
               width: parent.width
-              spacing: Style.spacing.lg
+              height: Math.max(ruleDefaultVolume.implicitHeight, ruleVolumeLabel.implicitHeight, ruleVolumeSlider.implicitHeight, ruleVolumeText.implicitHeight)
               ToggleSwitch {
                 id: ruleDefaultVolume
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
                 checked: modelData.volume < 0
-                onToggled: root.setRuleVolume(modelData.index, checked ? null : root.cfg.volume)
+                // checked is the state BEFORE the click: on -> wants a custom level.
+                onToggled: root.setRuleVolume(modelData.index, checked ? root.cfg.volume : null)
               }
               Text {
                 id: ruleVolumeLabel
-                height: parent.height
-                verticalAlignment: Text.AlignVCenter
+                anchors.left: ruleDefaultVolume.right
+                anchors.leftMargin: Style.spacing.lg
+                anchors.verticalCenter: parent.verticalCenter
                 text: "Default Volume"
                 color: root.foreground
                 font.family: Style.font.family
                 font.pixelSize: Style.font.body
+                font.underline: ruleVolumeLabelMouse.containsMouse
+                MouseArea {
+                  id: ruleVolumeLabelMouse
+                  anchors.fill: parent
+                  hoverEnabled: true
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: root.setRuleVolume(modelData.index, modelData.volume < 0 ? root.cfg.volume : null)
+                }
               }
               PanelSlider {
-                width: parent.width - ruleDefaultVolume.width - ruleVolumeLabel.width - ruleVolumeText.width - parent.spacing * 3
+                id: ruleVolumeSlider
+                anchors.left: ruleVolumeLabel.right
+                anchors.leftMargin: Style.spacing.lg
+                anchors.right: ruleVolumeText.left
+                anchors.rightMargin: Style.spacing.lg
+                anchors.verticalCenter: parent.verticalCenter
                 enabled: !ruleDefaultVolume.checked
                 opacity: enabled ? 1 : 0.45
                 value: modelData.volume < 0 ? root.cfg.volume : modelData.volume
@@ -442,8 +472,8 @@ Item {
               }
               Text {
                 id: ruleVolumeText
-                height: parent.height
-                verticalAlignment: Text.AlignVCenter
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
                 text: Math.round((modelData.volume < 0 ? root.cfg.volume : modelData.volume) * 100) + "%"
                 color: root.foreground
                 font.family: Style.font.family
