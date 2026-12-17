@@ -381,18 +381,20 @@ Item {
                 spacing: Style.spacing.sm
 
                 // Collapsed row: summary plus the always-useful actions.
-                // Whole header toggles; declared first so the buttons above
-                // still get their own clicks.
-                MouseArea {
-                  anchors.fill: headerRow
-                  hoverEnabled: true
-                  cursorShape: Qt.PointingHandCursor
-                  onClicked: root.toggleRule(modelData.index)
-                }
-                Row {
-                  id: headerRow
+                // Whole header toggles; the buttons keep their own clicks.
+                Item {
                   width: parent.width
-                  spacing: Style.spacing.lg
+                  height: headerRow.implicitHeight
+                  MouseArea {
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.toggleRule(modelData.index)
+                  }
+                  Row {
+                    id: headerRow
+                    width: parent.width
+                    spacing: Style.spacing.lg
                   Button {
                     id: expandRule
                     text: root.expandedRules[modelData.index] ? "▾" : "▸"
@@ -439,6 +441,7 @@ Item {
                     text: "✕"
                     tooltipText: "Remove"
                     onClicked: root.askRemove("rule", modelData.index, "Remove Rule?")
+                  }
                   }
                 }
 
