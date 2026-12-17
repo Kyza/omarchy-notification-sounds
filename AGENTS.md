@@ -29,7 +29,7 @@ Run both gates before any publish/submit step:
 
 `preview.png` must be a render of the real settings UI, regenerated (not hand-edited) whenever the UI changes:
 
-- Render it with the **default Omarchy theme** (`omarchy-theme-default`, currently Tokyo Night), never a personal theme, so the listing does not depend on the maintainer's desktop.
+- Render it with the **default Omarchy theme** (`omarchy-theme-default`, currently Tokyo Night), never a personal theme, so the listing does not depend on the maintainer's desktop. Switch with `omarchy theme set "<theme>"` and **restore the previous theme afterwards** (`omarchy theme current` before switching).
 - Use a **demo config** only: no personal rules, contacts, paths, or names from anyone's real setup. Raise `maxHeight` so the whole panel fits without clipping.
 - Recipe: a scratch dir with `shell.qml` = `ShellRoot { Window { Loader { source: "file://<abs>/SettingsContent.qml" ... } } }`, symlinks `Ui` and `Commons` to `/usr/share/omarchy/shell/`, a Timer that sets the demo config, calls `refresh()`, then `card.grabToImage(function(res) { res.saveToFile("<abs>/preview.png") })`. Run it with `QT_QPA_PLATFORM=offscreen quickshell -n -p <dir>`.
 - Inspect the resulting PNG before committing: nothing clipped, theme-consistent, no personal data.
