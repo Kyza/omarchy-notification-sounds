@@ -1,0 +1,43 @@
+# Agent Notes
+
+Rules for agents working in this repository (`kyza.notification-sounds`, an Omarchy shell plugin).
+
+## Git
+
+- **Never `git push`, create GitHub releases, or submit to the marketplace unless the user explicitly asks.** Commit locally and stop there.
+- One focused commit per change, imperative message.
+
+## Before Publishing
+
+Run both gates before any publish/submit step:
+
+1. **Official Omarchy verification command** (manifest schema, entry points, symlinks):
+   ```bash
+   omarchy plugin validate .
+   ```
+2. **Official security rules**: read and apply the marketplace's Automated Security Baseline in
+   [`SECURITY.md`](https://github.com/omacom/omarchy-plugin-marketplace/blob/main/SECURITY.md)
+   and the policy that owns its finding/capability catalog,
+   [`scripts/security-baseline-policy.mjs`](https://github.com/omacom/omarchy-plugin-marketplace/blob/main/scripts/security-baseline-policy.mjs).
+
+   Patterns that have already shaped this code and must not regress:
+   - Never build shell source from configured paths or notification text. Pass values as positional arguments to a fixed script (`["bash", "-c", "cat \"$1\"", "bash", path]`).
+   - Never run unbounded regular expressions on the shell UI thread. Rule matching lives in `MatchWorker.js` (WorkerScript) with a hard deadline and capped input/pattern sizes.
+   - No `curl | sh`, unpinned remote execution, passwordless sudo rules, or privileged control from shared temp files.
+
+Submission mechanics live in the marketplace [`SUBMISSION.md`](https://github.com/omacom/omarchy-plugin-marketplace/blob/main/SUBMISSION.md).
+
+## Architecture
+
+- `Service.qml` - shell service: polls `~/.local/state/omarchy/notifications/`, matches rules, plays sounds with `paplay`.
+- `MatchWorker.js` - regex matching off the UI thread.
+- `Panel.qml` - tray bell + settings popup; `SettingsContent.qml` - the settings UI (rules + sound library).
+- Config: `~/.config/omarchy/notification-sounds.json`. Sound library: `~/.local/share/sounds/hermes`.
+
+## Testing
+
+No build step; it is plain QML/JS loaded by the running Omarchy shell.
+
+- Fast harness: a scratch dir with `shell.qml` = `ShellRoot { Loader { source: "file:///<abs>/Service.qml" } }`, run with `QT_QPA_PLATFORM=offscreen quickshell -n -p <dir>` in the background, then `notify-send -a <App> <title>`, and poll `pgrep -ax paplay` to see the exact argv played (file + `--volume`). Kill the probe afterwards.
+- Live shell: `journalctl -t omarchy-shell` for errors, `omarchy restart shell` to remount services after code changes (edit-triggered hot reload is unreliable for services, and `keepLoaded: true` blocks it entirely).
+- UI text: Title Case for labels, headers and buttons; plain sentences for helper text.
